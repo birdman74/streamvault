@@ -9,6 +9,48 @@ Branch: `feature/story-011-remove-library-item`
 
 ---
 
+## Phase 3: Final Verification - APPROVED on PR #33 (2026-11-30)
+
+**Verdict: APPROVED**
+
+Pulled `feature/story-011-remove-library-item`, ran `mvn clean verify`: 471 tests, 0 failures,
+0 errors, 0 skipped; jacoco coverage checks met; `BUILD SUCCESS`.
+
+### Diff Analysis
+Dev's implementation diff (`GlobalExceptionHandler`, `LibraryMovieController`,
+`LibraryMovieService`, `LibrarySeriesController`, `LibrarySeriesRepository`,
+`LibrarySeriesService`, plus the two new exception classes) is additive only and matches
+`story-011-api-contracts.md`'s method bodies verbatim - no existing method signature, branch, or
+return shape changed.
+
+Regression checks:
+- **Schema**: no migration in the diff; no data integrity constraint touched.
+- **Security config / auth**: `SecurityConfig` unchanged; both new `DELETE` routes fall under the
+  pre-existing `anyRequest().authenticated()` rule. Confirmed by
+  `should_return401_when_removeMovieIsCalledWithoutAuthentication` and
+  `should_return401_when_removeSeriesIsCalledWithoutAuthentication` (both passing).
+- **Shared repositories/services**: `LibrarySeriesRepository.findByIdAndUserId` is a new, additive
+  finder - no existing finder changed. `LibraryMovieRepository.findByIdAndUserId` is reused as-is
+  from story-010 with no signature change, so story-010's own callers are unaffected.
+- **Cascade delete on `LibrarySeries`** (first exercise on delete rather than insert): no orphaned
+  `library_seasons` / `library_episodes` rows, and another series' rows untouched, per
+  `should_cascadeDeleteSeasonsAndEpisodes_when_theSeriesIsDeleted` and
+  `should_notAffectAnotherSeriesSeasonsAndEpisodes_when_oneSeriesIsDeleted` (both passing).
+
+No new regression tests were needed: the diff introduces no shared-infrastructure change beyond
+what Test's Phase 1 test suite already exercises for every AC and invariant.
+
+### AC and Invariant Coverage
+All eight AC-N criteria and all four cross-story invariants from `story-011-test-plan.md` are
+covered by passing tests (471/471 green) - see the Test Run Summary posted as the PR #33 verdict
+comment for the full table.
+
+### Spec Changes
+None - no PO question was raised this story, no edit to `story-011-remove-library-item.md` on this
+branch.
+
+---
+
 ## Phase 2: Implementation (2026-11-30)
 
 Implemented exactly against `story-011-agreed.md` / `story-011-api-contracts.md`, no deviation. No

@@ -9,6 +9,41 @@ Branch: `feature/story-011-remove-library-item`
 
 ---
 
+## Phase 1: Dev design review, round 1 (2026-11-30)
+
+Agreed. Read the PO story, the test plan, the API contracts, and ran the Test Code Conformance
+check against all twelve test files Test committed on this branch (`LibraryMovieServiceTest`,
+`LibrarySeriesServiceTest`, `LibraryMovieControllerTest`, `LibrarySeriesControllerTest`,
+`LibraryMovieControllerPrincipalConventionTest`, `LibrarySeriesControllerPrincipalConventionTest`,
+`LibraryMovieRepositoryTest`, `LibrarySeriesRepositoryTest`, `LibraryEndpointsSecurityTest`,
+`LibrarySeriesEndpointsSecurityTest`, `exception/RemovalNotConfirmedExceptionTest`,
+`exception/LibrarySeriesNotFoundExceptionTest`). Every constructor call, method signature,
+endpoint, query parameter, status code, and error body the tests use matches
+`story-011-api-contracts.md` line for line - no mismatch found.
+
+One thing worth recording from the check: `LibrarySeriesEndpointsSecurityTest`'s proof that a
+series' seasons/episodes are gone after delete calls
+`LibrarySeasonRepository.findSeasonsWithEpisodesByLibrarySeriesIdIn`, a method this story's
+contract does not mention. Verified against the current `main`-tree `LibrarySeasonRepository.java`
+that this finder already exists from story-009 (its own design decision 8) - it is reuse, not a
+new or stale call, and is consistent with Design Decision 6's claim that no new repository method
+is needed to delete children.
+
+`mvn test-compile` could not run in this review environment (offline, Maven parent POM not cached
+locally), so the expected RED state was confirmed by direct inspection of the current production
+sources instead of a compiler run: `LibraryMovieService` has no `removeMovie`,
+`LibrarySeriesService` has no `removeSeries`, `LibrarySeriesRepository` has no
+`findByIdAndUserId`, and neither `RemovalNotConfirmedException` nor
+`LibrarySeriesNotFoundException` exist under `com.streamvault.backend.library.exception` -
+matching every symbol Test's tests call that this contract introduces.
+
+No PO question raised - the design and the acceptance criteria are both unambiguous from Test's
+own design decisions.
+
+Committed `docs/specs/design/story-011-agreed.md`. Proceeding to Phase 2 implementation next.
+
+---
+
 ## Phase 1: Test goes first (2026-11-30)
 
 Complete on branch `feature/story-011-remove-library-item`, cut from `main` after STORY-010's

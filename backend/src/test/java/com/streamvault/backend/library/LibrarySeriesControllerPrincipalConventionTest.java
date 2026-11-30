@@ -1,9 +1,11 @@
 package com.streamvault.backend.library;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -91,5 +93,29 @@ class LibrarySeriesControllerPrincipalConventionTest {
 
         verify(librarySeriesService).addSeries(eq(7L), eq(1399L));
         verify(librarySeriesService, org.mockito.Mockito.never()).addSeries(eq(999L), any());
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. removeSeries does not exist
+     * yet; this method is expected to fail to compile until Dev implements it.
+     */
+
+    @Test
+    @WithMockAuthenticatedUser(userId = 42L, email = "user@example.com")
+    void should_threadResolvedPrincipalUserIdIntoRemoveSeries_when_removing() throws Exception {
+        mockMvc.perform(delete("/api/library/series/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(librarySeriesService).removeSeries(eq(42L), eq(1L), eq(true));
+    }
+
+    @Test
+    @WithMockAuthenticatedUser(userId = 7L, email = "someone-else@example.com")
+    void should_useADifferentPrincipalUserId_when_aDifferentUserRemovesASeries() throws Exception {
+        mockMvc.perform(delete("/api/library/series/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(librarySeriesService).removeSeries(eq(7L), eq(1L), eq(true));
+        verify(librarySeriesService, org.mockito.Mockito.never()).removeSeries(eq(42L), any(), anyBoolean());
     }
 }

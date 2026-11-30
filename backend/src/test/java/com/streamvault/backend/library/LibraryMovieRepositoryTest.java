@@ -180,4 +180,20 @@ class LibraryMovieRepositoryTest {
         assertThat(found).isPresent();
         assertThat(found.get().getStatus()).isEqualTo(WatchStatus.WATCHED);
     }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. The finder it uses,
+     * findByIdAndUserId, already has full coverage from story-010; this is the one additional
+     * round-trip proving a deleted row is actually gone.
+     */
+
+    @Test
+    void should_noLongerFindTheRow_when_theMovieHasBeenDeleted() {
+        LibraryMovie saved = libraryMovieRepository.save(new LibraryMovie(userA, 27205L, "Inception",
+                2010, null, WatchStatus.PLANNED));
+
+        libraryMovieRepository.delete(saved);
+
+        assertThat(libraryMovieRepository.findByIdAndUserId(saved.getId(), userA)).isEmpty();
+    }
 }

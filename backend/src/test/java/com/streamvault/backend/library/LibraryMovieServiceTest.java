@@ -24,6 +24,7 @@ import com.streamvault.backend.library.dto.LibraryMovieResponse;
 import com.streamvault.backend.library.exception.DuplicateLibraryMovieException;
 import com.streamvault.backend.library.exception.InvalidWatchStatusException;
 import com.streamvault.backend.library.exception.LibraryMovieNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.tmdb.TmdbGateway;
 import com.streamvault.backend.tmdb.dto.TmdbMovie;
 import com.streamvault.backend.tmdb.exception.TmdbTitleNotFoundException;
@@ -364,6 +365,82 @@ class LibraryMovieServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         libraryMovieService.updateStatus(42L, 10L, "WATCHED");
+
+        verify(libraryMovieRepository).findByIdAndUserId(10L, 42L);
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. removeMovie and
+     * RemovalNotConfirmedException do not exist yet; these methods are expected to fail to
+     * compile until Dev implements them.
+     */
+
+    @Test
+    void should_deleteTheMovie_when_removeIsCalledWithConfirmedTrue() {
+        LibraryMovie movie = existingMovie(1L, WatchStatus.PLANNED);
+        when(libraryMovieRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(movie));
+
+        libraryMovieService.removeMovie(1L, 10L, true);
+
+        verify(libraryMovieRepository).delete(movie);
+    }
+
+    @Test
+    void should_throwRemovalNotConfirmedException_when_removeIsCalledWithConfirmedFalse() {
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(1L, 10L, false))
+                .isInstanceOf(RemovalNotConfirmedException.class);
+    }
+
+    @Test
+    void should_notAccessRepository_when_removeIsCalledUnconfirmed() {
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(1L, 10L, false))
+                .isInstanceOf(RemovalNotConfirmedException.class);
+
+        verifyNoInteractions(libraryMovieRepository);
+    }
+
+    @Test
+    void should_preferConfirmationErrorOverNotFound_when_unconfirmedAndTargetDoesNotExist() {
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(1L, 999L, false))
+                .isInstanceOf(RemovalNotConfirmedException.class);
+
+        verifyNoInteractions(libraryMovieRepository);
+    }
+
+    @Test
+    void should_throwLibraryMovieNotFoundException_when_removingAMovieThatDoesNotExist() {
+        when(libraryMovieRepository.findByIdAndUserId(999L, 1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(1L, 999L, true))
+                .isInstanceOf(LibraryMovieNotFoundException.class);
+
+        verify(libraryMovieRepository, never()).delete(any(LibraryMovie.class));
+    }
+
+    @Test
+    void should_throwLibraryMovieNotFoundException_when_removingAnotherUsersMovie() {
+        when(libraryMovieRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(2L, 10L, true))
+                .isInstanceOf(LibraryMovieNotFoundException.class);
+    }
+
+    @Test
+    void should_notDeleteAnything_when_removeTargetsAnotherUsersMovie() {
+        when(libraryMovieRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> libraryMovieService.removeMovie(2L, 10L, true))
+                .isInstanceOf(LibraryMovieNotFoundException.class);
+
+        verify(libraryMovieRepository, never()).delete(any(LibraryMovie.class));
+    }
+
+    @Test
+    void should_lookUpByBothIdAndUserId_when_removingAMovie() {
+        LibraryMovie movie = existingMovie(42L, WatchStatus.PLANNED);
+        when(libraryMovieRepository.findByIdAndUserId(10L, 42L)).thenReturn(Optional.of(movie));
+
+        libraryMovieService.removeMovie(42L, 10L, true);
 
         verify(libraryMovieRepository).findByIdAndUserId(10L, 42L);
     }

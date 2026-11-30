@@ -20,6 +20,8 @@ import com.streamvault.backend.library.exception.DuplicateLibraryMovieException;
 import com.streamvault.backend.library.exception.DuplicateLibrarySeriesException;
 import com.streamvault.backend.library.exception.InvalidWatchStatusException;
 import com.streamvault.backend.library.exception.LibraryMovieNotFoundException;
+import com.streamvault.backend.library.exception.LibrarySeriesNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.settings.exception.InvalidRatingTypeException;
 import com.streamvault.backend.tmdb.exception.TmdbSeriesNotFoundException;
 import com.streamvault.backend.tmdb.exception.TmdbTitleNotFoundException;
@@ -108,6 +110,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleTmdbSeriesNotFound(TmdbSeriesNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("error", "We could not find that series on TMDB."));
+    }
+
+    @ExceptionHandler(RemovalNotConfirmedException.class)
+    public ResponseEntity<Map<String, String>> handleRemovalNotConfirmed(RemovalNotConfirmedException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("error", ex.getMessage()));
+    }
+
+    @ExceptionHandler(LibrarySeriesNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleLibrarySeriesNotFound(LibrarySeriesNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("error", ex.getMessage()));
     }
 
     @ExceptionHandler(TmdbUnavailableException.class)

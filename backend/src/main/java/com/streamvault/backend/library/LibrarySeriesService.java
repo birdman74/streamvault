@@ -9,6 +9,8 @@ import com.streamvault.backend.library.dto.LibraryEpisodeResponse;
 import com.streamvault.backend.library.dto.LibrarySeasonResponse;
 import com.streamvault.backend.library.dto.LibrarySeriesResponse;
 import com.streamvault.backend.library.exception.DuplicateLibrarySeriesException;
+import com.streamvault.backend.library.exception.LibrarySeriesNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.tmdb.TmdbGateway;
 import com.streamvault.backend.tmdb.dto.TmdbEpisode;
 import com.streamvault.backend.tmdb.dto.TmdbSeason;
@@ -71,6 +73,17 @@ public class LibrarySeriesService {
         }
 
         return toResponse(saved);
+    }
+
+    public void removeSeries(Long userId, Long librarySeriesId, boolean confirmed) {
+        if (!confirmed) {
+            throw new RemovalNotConfirmedException();
+        }
+
+        LibrarySeries series = librarySeriesRepository.findByIdAndUserId(librarySeriesId, userId)
+                .orElseThrow(LibrarySeriesNotFoundException::new);
+
+        librarySeriesRepository.delete(series);
     }
 
     private LibrarySeriesResponse toResponse(LibrarySeries series) {

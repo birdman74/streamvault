@@ -2,8 +2,10 @@ package com.streamvault.backend.library;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -26,6 +28,7 @@ import com.streamvault.backend.library.dto.LibraryMovieResponse;
 import com.streamvault.backend.library.exception.DuplicateLibraryMovieException;
 import com.streamvault.backend.library.exception.InvalidWatchStatusException;
 import com.streamvault.backend.library.exception.LibraryMovieNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.testsupport.WithMockAuthenticatedUser;
 import com.streamvault.backend.tmdb.exception.TmdbTitleNotFoundException;
 import com.streamvault.backend.tmdb.exception.TmdbUnavailableException;
@@ -266,6 +269,54 @@ class LibraryMovieControllerTest {
         mockMvc.perform(patch("/api/library/movies/999/status")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"WATCHED\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(NOT_FOUND_MESSAGE));
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. remove,
+     * RemovalNotConfirmedException do not exist yet; these methods are expected to fail to compile
+     * until Dev implements them.
+     */
+
+    private static final String NOT_CONFIRMED_MESSAGE = "Removal requires confirmation.";
+
+    @Test
+    void should_return204_when_movieIsRemovedWithConfirmedTrue() throws Exception {
+        mockMvc.perform(delete("/api/library/movies/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(libraryMovieService).removeMovie(eq(7L), eq(1L), eq(true));
+    }
+
+    @Test
+    void should_return400WithClearMessage_when_removeIsNotConfirmed() throws Exception {
+        doThrow(new RemovalNotConfirmedException())
+                .when(libraryMovieService).removeMovie(eq(7L), eq(1L), eq(false));
+
+        mockMvc.perform(delete("/api/library/movies/1").param("confirmed", "false"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(NOT_CONFIRMED_MESSAGE));
+    }
+
+    @Test
+    void should_defaultConfirmedToFalse_when_queryParamIsOmitted() throws Exception {
+        doThrow(new RemovalNotConfirmedException())
+                .when(libraryMovieService).removeMovie(eq(7L), eq(1L), eq(false));
+
+        mockMvc.perform(delete("/api/library/movies/1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(NOT_CONFIRMED_MESSAGE));
+
+        verify(libraryMovieService).removeMovie(eq(7L), eq(1L), eq(false));
+    }
+
+    @Test
+    void should_return404WithClearMessage_when_removeTargetsAMovieNotInTheLibrary() throws Exception {
+        doThrow(new LibraryMovieNotFoundException())
+                .when(libraryMovieService).removeMovie(eq(7L), eq(999L), eq(true));
+
+        mockMvc.perform(delete("/api/library/movies/999").param("confirmed", "true"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value(NOT_FOUND_MESSAGE));
     }

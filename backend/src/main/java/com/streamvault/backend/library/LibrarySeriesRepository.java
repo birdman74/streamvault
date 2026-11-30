@@ -27,4 +27,6 @@ public interface LibrarySeriesRepository extends JpaRepository<LibrarySeries, Lo
 
     @EntityGraph(attributePaths = {"seasons"})
     List<LibrarySeries> findByUserId(Long userId);
+
+    Optional<LibrarySeries> findByIdAndUserId(Long id, Long userId);
 }

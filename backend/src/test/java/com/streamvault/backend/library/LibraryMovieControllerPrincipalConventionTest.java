@@ -1,10 +1,12 @@
 package com.streamvault.backend.library;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -127,5 +129,29 @@ class LibraryMovieControllerPrincipalConventionTest {
 
         verify(libraryMovieService).updateStatus(eq(7L), eq(1L), eq("WATCHED"));
         verify(libraryMovieService, org.mockito.Mockito.never()).updateStatus(eq(42L), any(), any());
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. remove does not exist yet;
+     * this method is expected to fail to compile until Dev implements it.
+     */
+
+    @Test
+    @WithMockAuthenticatedUser(userId = 42L, email = "user@example.com")
+    void should_threadResolvedPrincipalUserIdIntoRemoveMovie_when_removing() throws Exception {
+        mockMvc.perform(delete("/api/library/movies/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(libraryMovieService).removeMovie(eq(42L), eq(1L), eq(true));
+    }
+
+    @Test
+    @WithMockAuthenticatedUser(userId = 7L, email = "someone-else@example.com")
+    void should_useADifferentPrincipalUserId_when_aDifferentUserRemovesAMovie() throws Exception {
+        mockMvc.perform(delete("/api/library/movies/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(libraryMovieService).removeMovie(eq(7L), eq(1L), eq(true));
+        verify(libraryMovieService, org.mockito.Mockito.never()).removeMovie(eq(42L), any(), anyBoolean());
     }
 }

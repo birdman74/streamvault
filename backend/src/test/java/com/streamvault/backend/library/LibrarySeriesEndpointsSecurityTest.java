@@ -3,6 +3,7 @@ package com.streamvault.backend.library;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -76,6 +77,9 @@ class LibrarySeriesEndpointsSecurityTest {
 
     @Autowired
     private LibrarySeriesRepository librarySeriesRepository;
+
+    @Autowired
+    private LibrarySeasonRepository librarySeasonRepository;
 
     @MockitoBean
     private TmdbGateway tmdbGateway;
@@ -210,5 +214,138 @@ class LibrarySeriesEndpointsSecurityTest {
         mockMvc.perform(get("/api/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("series-me-unaffected@example.com"));
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. The DELETE
+     * /api/library/series/{id} route does not exist yet; these methods are expected to fail to
+     * compile/run until Dev implements it.
+     */
+
+    private long addSeries(String token) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/library/series")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tmdbId\":" + GOT_ID + "}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    @Test
+    void should_return401_when_removeSeriesIsCalledWithoutAuthentication() throws Exception {
+        mockMvc.perform(delete("/api/library/series/1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().json("{\"error\":\"Authentication required\"}"));
+    }
+
+    @Test
+    void should_return204AndDeleteTheSeriesAndItsSeasonsAndEpisodes_when_removeIsConfirmed() throws Exception {
+        String token = registerAndLogin("series-remove-confirmed@example.com");
+        stubGameOfThrones();
+        long seriesId = addSeries(token);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        assertThat(librarySeriesRepository.count()).isZero();
+        assertThat(librarySeasonRepository.findSeasonsWithEpisodesByLibrarySeriesIdIn(List.of(seriesId)))
+                .isEmpty();
+    }
+
+    @Test
+    void should_removeTheItemFromTheLibraryList_when_seriesIsRemoved() throws Exception {
+        String token = registerAndLogin("series-remove-from-list@example.com");
+        stubGameOfThrones();
+        long seriesId = addSeries(token);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/library").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void should_leaveOtherUsersCopyUntouched_when_oneUserRemovesTheirOwnSeries() throws Exception {
+        String tokenA = registerAndLogin("series-remove-owner@example.com");
+        String tokenB = registerAndLogin("series-remove-other@example.com");
+        stubGameOfThrones();
+        addSeries(tokenA);
+        long seriesIdB = addSeries(tokenB);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesIdB)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/library").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].tmdbId").value(GOT_ID));
+    }
+
+    @Test
+    void should_return404AndDeleteNothing_when_removingAnotherUsersSeries() throws Exception {
+        String tokenA = registerAndLogin("series-remove-cross-owner@example.com");
+        String tokenB = registerAndLogin("series-remove-cross-intruder@example.com");
+        stubGameOfThrones();
+        long seriesId = addSeries(tokenA);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("This series is not in your library."));
+
+        assertThat(librarySeriesRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void should_return404_when_removingANonexistentSeries() throws Exception {
+        String token = registerAndLogin("series-remove-missing@example.com");
+
+        mockMvc.perform(delete("/api/library/series/999999")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("This series is not in your library."));
+    }
+
+    @Test
+    void should_return400AndDeleteNothing_when_removeIsNotConfirmed() throws Exception {
+        String token = registerAndLogin("series-remove-not-confirmed@example.com");
+        stubGameOfThrones();
+        long seriesId = addSeries(token);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Removal requires confirmation."));
+
+        assertThat(librarySeriesRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void should_allowReAddingTheSameTmdbTitle_when_addedAgainAfterRemovingTheSeries() throws Exception {
+        String token = registerAndLogin("series-remove-readd@example.com");
+        stubGameOfThrones();
+        long seriesId = addSeries(token);
+
+        mockMvc.perform(delete("/api/library/series/" + seriesId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/library/series")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tmdbId\":" + GOT_ID + "}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.seasons[0].episodes[0].status").value("PLANNED"));
     }
 }

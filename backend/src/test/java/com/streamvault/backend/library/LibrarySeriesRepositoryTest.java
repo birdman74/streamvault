@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,7 +56,13 @@ class LibrarySeriesRepositoryTest {
     private LibrarySeriesRepository librarySeriesRepository;
 
     @Autowired
+    private LibrarySeasonRepository librarySeasonRepository;
+
+    @Autowired
     private UserRepository userRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private Long userA;
     private Long userB;
@@ -152,5 +161,68 @@ class LibrarySeriesRepositoryTest {
         List<LibrarySeries> found = librarySeriesRepository.findByUserId(userA);
 
         assertThat(found).extracting(LibrarySeries::getTitle).containsExactly("Game of Thrones");
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. findByIdAndUserId does not
+     * exist yet; these methods are expected to fail to compile until Dev implements it.
+     */
+
+    @Test
+    void should_returnEmptyOptional_when_findByIdAndUserIdMatchesNoRow() {
+        assertThat(librarySeriesRepository.findByIdAndUserId(999_999L, userA)).isEmpty();
+    }
+
+    @Test
+    void should_returnEmptyOptional_when_findByIdAndUserIdMatchesAnIdButADifferentUser() {
+        LibrarySeries saved = librarySeriesRepository.save(gameOfThrones(userA));
+
+        assertThat(librarySeriesRepository.findByIdAndUserId(saved.getId(), userB)).isEmpty();
+    }
+
+    @Test
+    void should_findTheRow_when_findByIdAndUserIdMatchesBothTheIdAndTheOwningUser() {
+        LibrarySeries saved = librarySeriesRepository.save(gameOfThrones(userA));
+
+        Optional<LibrarySeries> found = librarySeriesRepository.findByIdAndUserId(saved.getId(), userA);
+
+        assertThat(found).isPresent();
+        assertThat(found.get().getTitle()).isEqualTo("Game of Thrones");
+    }
+
+    /*
+     * Cascade delete proof for AC-2: deleting the LibrarySeries aggregate root must leave no
+     * orphaned LibrarySeason / LibraryEpisode row behind. Relies on the existing CascadeType.ALL +
+     * orphanRemoval = true mappings and ON DELETE CASCADE foreign keys from story-008; this story
+     * is the first to exercise that cascade on delete rather than insert.
+     */
+
+    @Test
+    void should_cascadeDeleteSeasonsAndEpisodes_when_theSeriesIsDeleted() {
+        LibrarySeries saved = librarySeriesRepository.save(gameOfThrones(userA));
+        Long season0Id = saved.getSeasons().get(0).getId();
+        Long season1Id = saved.getSeasons().get(1).getId();
+
+        librarySeriesRepository.delete(saved);
+        librarySeriesRepository.flush();
+
+        assertThat(librarySeasonRepository.findById(season0Id)).isEmpty();
+        assertThat(librarySeasonRepository.findById(season1Id)).isEmpty();
+        Long episodeCount = entityManager.createQuery("SELECT COUNT(e) FROM LibraryEpisode e", Long.class)
+                .getSingleResult();
+        assertThat(episodeCount).isZero();
+    }
+
+    @Test
+    void should_notAffectAnotherSeriesSeasonsAndEpisodes_when_oneSeriesIsDeleted() {
+        LibrarySeries seriesA = librarySeriesRepository.save(gameOfThrones(userA));
+        LibrarySeries seriesB = librarySeriesRepository.save(gameOfThrones(userB));
+        Long seriesBSeasonId = seriesB.getSeasons().get(0).getId();
+
+        librarySeriesRepository.delete(seriesA);
+        librarySeriesRepository.flush();
+
+        assertThat(librarySeasonRepository.findById(seriesBSeasonId)).isPresent();
+        assertThat(librarySeriesRepository.findById(seriesB.getId())).isPresent();
     }
 }

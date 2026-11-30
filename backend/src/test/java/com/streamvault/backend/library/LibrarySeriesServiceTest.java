@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import com.streamvault.backend.library.dto.LibrarySeriesResponse;
 import com.streamvault.backend.library.exception.DuplicateLibrarySeriesException;
+import com.streamvault.backend.library.exception.LibrarySeriesNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.tmdb.TmdbGateway;
 import com.streamvault.backend.tmdb.dto.TmdbEpisode;
 import com.streamvault.backend.tmdb.dto.TmdbSeason;
@@ -264,5 +267,77 @@ class LibrarySeriesServiceTest {
         ArgumentCaptor<LibrarySeries> saved = ArgumentCaptor.forClass(LibrarySeries.class);
         verify(librarySeriesRepository).save(saved.capture());
         assertThat(saved.getValue().getSeasons().get(0).getEpisodes().get(0).getTitle()).isNull();
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. removeSeries,
+     * LibrarySeriesNotFoundException, and RemovalNotConfirmedException do not exist yet; these
+     * methods are expected to fail to compile until Dev implements them.
+     */
+
+    private LibrarySeries existingSeries(Long userId) {
+        return new LibrarySeries(userId, TMDB_ID, "Game of Thrones", 2011, null);
+    }
+
+    @Test
+    void should_deleteTheSeries_when_removeIsCalledWithConfirmedTrue() {
+        LibrarySeries series = existingSeries(1L);
+        when(librarySeriesRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(series));
+
+        librarySeriesService.removeSeries(1L, 10L, true);
+
+        verify(librarySeriesRepository).delete(series);
+    }
+
+    @Test
+    void should_throwRemovalNotConfirmedException_when_removeIsCalledWithConfirmedFalse() {
+        assertThatThrownBy(() -> librarySeriesService.removeSeries(1L, 10L, false))
+                .isInstanceOf(RemovalNotConfirmedException.class);
+    }
+
+    @Test
+    void should_notAccessRepository_when_removeIsCalledUnconfirmed() {
+        assertThatThrownBy(() -> librarySeriesService.removeSeries(1L, 10L, false))
+                .isInstanceOf(RemovalNotConfirmedException.class);
+
+        verifyNoInteractions(librarySeriesRepository);
+    }
+
+    @Test
+    void should_throwLibrarySeriesNotFoundException_when_removingASeriesThatDoesNotExist() {
+        when(librarySeriesRepository.findByIdAndUserId(999L, 1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> librarySeriesService.removeSeries(1L, 999L, true))
+                .isInstanceOf(LibrarySeriesNotFoundException.class);
+
+        verify(librarySeriesRepository, never()).delete(any(LibrarySeries.class));
+    }
+
+    @Test
+    void should_throwLibrarySeriesNotFoundException_when_removingAnotherUsersSeries() {
+        when(librarySeriesRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> librarySeriesService.removeSeries(2L, 10L, true))
+                .isInstanceOf(LibrarySeriesNotFoundException.class);
+    }
+
+    @Test
+    void should_notDeleteAnything_when_removeTargetsAnotherUsersSeries() {
+        when(librarySeriesRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> librarySeriesService.removeSeries(2L, 10L, true))
+                .isInstanceOf(LibrarySeriesNotFoundException.class);
+
+        verify(librarySeriesRepository, never()).delete(any(LibrarySeries.class));
+    }
+
+    @Test
+    void should_lookUpByBothIdAndUserId_when_removingASeries() {
+        LibrarySeries series = existingSeries(42L);
+        when(librarySeriesRepository.findByIdAndUserId(10L, 42L)).thenReturn(Optional.of(series));
+
+        librarySeriesService.removeSeries(42L, 10L, true);
+
+        verify(librarySeriesRepository).findByIdAndUserId(10L, 42L);
     }
 }

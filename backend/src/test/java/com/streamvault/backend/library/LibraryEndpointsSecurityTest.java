@@ -3,6 +3,7 @@ package com.streamvault.backend.library;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -342,5 +343,127 @@ class LibraryEndpointsSecurityTest {
                         .content("{\"status\":\"WATCHED\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("This movie is not in your library."));
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. The DELETE
+     * /api/library/movies/{id} route does not exist yet; these methods are expected to fail to
+     * compile/run until Dev implements it.
+     */
+
+    @Test
+    void should_return401_when_removeMovieIsCalledWithoutAuthentication() throws Exception {
+        mockMvc.perform(delete("/api/library/movies/1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().json("{\"error\":\"Authentication required\"}"));
+    }
+
+    @Test
+    void should_return204AndDeleteTheRow_when_removeIsConfirmed() throws Exception {
+        String token = registerAndLogin("library-remove-confirmed@example.com");
+        stubInception();
+        long movieId = addMovie(token, INCEPTION_ID, null);
+
+        mockMvc.perform(delete("/api/library/movies/" + movieId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        assertThat(libraryMovieRepository.count()).isZero();
+    }
+
+    @Test
+    void should_removeTheItemFromTheLibraryList_when_movieIsRemoved() throws Exception {
+        String token = registerAndLogin("library-remove-from-list@example.com");
+        stubInception();
+        long movieId = addMovie(token, INCEPTION_ID, null);
+
+        mockMvc.perform(delete("/api/library/movies/" + movieId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/library").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void should_leaveOtherUsersCopyUntouched_when_oneUserRemovesTheirOwnMovie() throws Exception {
+        String tokenA = registerAndLogin("library-remove-owner@example.com");
+        String tokenB = registerAndLogin("library-remove-other@example.com");
+        stubInception();
+        addMovie(tokenA, INCEPTION_ID, null);
+        long movieIdB = addMovie(tokenB, INCEPTION_ID, null);
+
+        mockMvc.perform(delete("/api/library/movies/" + movieIdB)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/library").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].tmdbId").value(INCEPTION_ID));
+    }
+
+    @Test
+    void should_return404AndDeleteNothing_when_removingAnotherUsersMovie() throws Exception {
+        String tokenA = registerAndLogin("library-remove-cross-owner@example.com");
+        String tokenB = registerAndLogin("library-remove-cross-intruder@example.com");
+        stubInception();
+        long movieId = addMovie(tokenA, INCEPTION_ID, null);
+
+        mockMvc.perform(delete("/api/library/movies/" + movieId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("This movie is not in your library."));
+
+        assertThat(libraryMovieRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void should_return404_when_removingANonexistentMovie() throws Exception {
+        String token = registerAndLogin("library-remove-missing@example.com");
+
+        mockMvc.perform(delete("/api/library/movies/999999")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("This movie is not in your library."));
+    }
+
+    @Test
+    void should_return400AndDeleteNothing_when_removeIsNotConfirmed() throws Exception {
+        String token = registerAndLogin("library-remove-not-confirmed@example.com");
+        stubInception();
+        long movieId = addMovie(token, INCEPTION_ID, null);
+
+        mockMvc.perform(delete("/api/library/movies/" + movieId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Removal requires confirmation."));
+
+        assertThat(libraryMovieRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void should_allowReAddingTheSameTmdbTitleWithDefaultPlannedStatus_when_addedAgainAfterRemovingTheMovie()
+            throws Exception {
+        String token = registerAndLogin("library-remove-readd@example.com");
+        stubInception();
+        long movieId = addMovie(token, INCEPTION_ID, "WATCHED");
+
+        mockMvc.perform(delete("/api/library/movies/" + movieId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/library/movies")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tmdbId\":" + INCEPTION_ID + "}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PLANNED"));
     }
 }

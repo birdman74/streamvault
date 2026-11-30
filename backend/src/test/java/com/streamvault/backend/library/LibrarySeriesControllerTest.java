@@ -1,8 +1,10 @@
 package com.streamvault.backend.library;
 
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -25,6 +27,8 @@ import com.streamvault.backend.library.dto.LibraryEpisodeResponse;
 import com.streamvault.backend.library.dto.LibrarySeasonResponse;
 import com.streamvault.backend.library.dto.LibrarySeriesResponse;
 import com.streamvault.backend.library.exception.DuplicateLibrarySeriesException;
+import com.streamvault.backend.library.exception.LibrarySeriesNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.testsupport.WithMockAuthenticatedUser;
 import com.streamvault.backend.tmdb.exception.TmdbSeriesNotFoundException;
 import com.streamvault.backend.tmdb.exception.TmdbUnavailableException;
@@ -164,5 +168,54 @@ class LibrarySeriesControllerTest {
                         .content("{\"tmdbId\":1399}"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.error").value(TMDB_UNAVAILABLE_MESSAGE));
+    }
+
+    /*
+     * Contract lives in docs/specs/design/story-011-api-contracts.md. remove,
+     * RemovalNotConfirmedException, and LibrarySeriesNotFoundException do not exist yet; these
+     * methods are expected to fail to compile until Dev implements them.
+     */
+
+    private static final String NOT_CONFIRMED_MESSAGE = "Removal requires confirmation.";
+    private static final String SERIES_NOT_FOUND_MESSAGE = "This series is not in your library.";
+
+    @Test
+    void should_return204_when_seriesIsRemovedWithConfirmedTrue() throws Exception {
+        mockMvc.perform(delete("/api/library/series/1").param("confirmed", "true"))
+                .andExpect(status().isNoContent());
+
+        verify(librarySeriesService).removeSeries(eq(7L), eq(1L), eq(true));
+    }
+
+    @Test
+    void should_return400WithClearMessage_when_removeIsNotConfirmed() throws Exception {
+        doThrow(new RemovalNotConfirmedException())
+                .when(librarySeriesService).removeSeries(eq(7L), eq(1L), eq(false));
+
+        mockMvc.perform(delete("/api/library/series/1").param("confirmed", "false"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(NOT_CONFIRMED_MESSAGE));
+    }
+
+    @Test
+    void should_defaultConfirmedToFalse_when_queryParamIsOmitted() throws Exception {
+        doThrow(new RemovalNotConfirmedException())
+                .when(librarySeriesService).removeSeries(eq(7L), eq(1L), eq(false));
+
+        mockMvc.perform(delete("/api/library/series/1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(NOT_CONFIRMED_MESSAGE));
+
+        verify(librarySeriesService).removeSeries(eq(7L), eq(1L), eq(false));
+    }
+
+    @Test
+    void should_return404WithClearMessage_when_removeTargetsASeriesNotInTheLibrary() throws Exception {
+        doThrow(new LibrarySeriesNotFoundException())
+                .when(librarySeriesService).removeSeries(eq(7L), eq(999L), eq(true));
+
+        mockMvc.perform(delete("/api/library/series/999").param("confirmed", "true"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(SERIES_NOT_FOUND_MESSAGE));
     }
 }

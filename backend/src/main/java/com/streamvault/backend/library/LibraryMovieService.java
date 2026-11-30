@@ -7,6 +7,7 @@ import com.streamvault.backend.library.dto.LibraryMovieResponse;
 import com.streamvault.backend.library.exception.DuplicateLibraryMovieException;
 import com.streamvault.backend.library.exception.InvalidWatchStatusException;
 import com.streamvault.backend.library.exception.LibraryMovieNotFoundException;
+import com.streamvault.backend.library.exception.RemovalNotConfirmedException;
 import com.streamvault.backend.tmdb.TmdbGateway;
 import com.streamvault.backend.tmdb.dto.TmdbMovie;
 
@@ -74,6 +75,17 @@ public class LibraryMovieService {
         LibraryMovie saved = libraryMovieRepository.save(movie);
 
         return toResponse(saved);
+    }
+
+    public void removeMovie(Long userId, Long libraryMovieId, boolean confirmed) {
+        if (!confirmed) {
+            throw new RemovalNotConfirmedException();
+        }
+
+        LibraryMovie movie = libraryMovieRepository.findByIdAndUserId(libraryMovieId, userId)
+                .orElseThrow(LibraryMovieNotFoundException::new);
+
+        libraryMovieRepository.delete(movie);
     }
 
     private WatchStatus parseWatchStatus(String value) {

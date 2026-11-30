@@ -9,6 +9,43 @@ Branch: `feature/story-011-remove-library-item`
 
 ---
 
+## Phase 2: Implementation (2026-11-30)
+
+Implemented exactly against `story-011-agreed.md` / `story-011-api-contracts.md`, no deviation. No
+additional Dev unit tests written: the agreed design's Test Coverage Confirmation found Test's
+Mockito-level `LibraryMovieServiceTest`/`LibrarySeriesServiceTest` additions already exercise every
+branch of the simple method bodies the contract specifies, so there was no lower-level concern left
+uncovered.
+
+New files:
+- `library/exception/RemovalNotConfirmedException.java` - fixed message, shared by both removal
+  paths.
+- `library/exception/LibrarySeriesNotFoundException.java` - mirrors `LibraryMovieNotFoundException`.
+
+Changed files:
+- `LibrarySeriesRepository`: added `findByIdAndUserId(Long id, Long userId)`, additive, mirroring
+  `LibraryMovieRepository`'s existing story-010 method.
+- `LibraryMovieService` / `LibrarySeriesService`: added `removeMovie` / `removeSeries`, confirmation
+  checked before any repository access, then `findByIdAndUserId` collapsing not-found/cross-user
+  into one 404, then `delete(...)`. Taken verbatim from the contract's method bodies.
+- `LibraryMovieController` / `LibrarySeriesController`: added `DELETE /{id}` with `confirmed`
+  `@RequestParam` defaulting to `false`, threading `principal.userId()` exactly like every other
+  mutating endpoint in this epic.
+- `GlobalExceptionHandler`: added `RemovalNotConfirmedException` -> 400 and
+  `LibrarySeriesNotFoundException` -> 404 mappings, following the existing handler pattern.
+
+No migration, no `SecurityConfig` change, no new DTO - consistent with the contract.
+
+Ran `mvn clean verify` in this environment (online, unlike Test's and this story's own Phase 1
+review environment): full build green, all of Test's previously-RED tests across the twelve files
+now pass alongside the rest of the suite, jacoco coverage checks met. No defective test found, no PO
+question needed - Test's design-phase conformance check held up exactly as recorded in
+`story-011-agreed.md`.
+
+Opening PR to main next.
+
+---
+
 ## Phase 1: Dev design review, round 1 (2026-11-30)
 
 Agreed. Read the PO story, the test plan, the API contracts, and ran the Test Code Conformance
